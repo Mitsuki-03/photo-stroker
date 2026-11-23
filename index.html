@@ -622,7 +622,7 @@ function renderAllPreviews() {
     if (item.config.zoomY === undefined) item.config.zoomY = 0.5;
     if (item.config.rotation === undefined) item.config.rotation = 0.0;
 
-    const canvas = generateCanvas(item, false);
+    const canvas = generateCanvas(item, true);
     const dataUrl = canvas.toDataURL("image/jpeg", 0.88);
     const isSelected = selectedImageIds.includes(item.id);
     const zoomPercent = Number(item.config.zoom).toFixed(1);
