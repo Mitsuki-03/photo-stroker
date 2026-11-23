@@ -220,11 +220,11 @@
                     <div class="space-y-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
                         <div class="flex items-center justify-between border-b border-slate-200 pb-2">
                             <h3 class="text-xs font-bold text-slate-800">二重フチ取り設定</h3>
-                            <button id="border-toggle" class="toggle-btn on" title="二重フチ取りのON/OFF" aria-pressed="true">
+                            <button id="border-toggle" class="toggle-btn off" title="二重フチ取りのON/OFF" aria-pressed="true">
                                 <span class="toggle-knob"></span>
                             </button>
                         </div>
-                        <div id="border-settings" class="space-y-2">
+                        <div id="border-settings" class="space-y-2 hidden">
                             <div class="space-y-1">
                                 <label class="text-[11px] font-semibold text-slate-600">フチを適用する対象</label>
                                 <select id="target-scope" class="w-full text-xs border border-slate-300 rounded-lg p-2 bg-white outline-none">
@@ -354,7 +354,7 @@ const defaultAdjustments = {
 let globalSettings = {
   canvasSize: 1200, bgColor: "#FFFFFF", outerColor: "#F58220", outerSize: 30,
   innerColor: "#FFFFFF", innerSize: 30, targetScope: "image", borderAlign: "outside",
-  borderEnabled: true,
+  borderEnabled: false,
   adjustments: { ...defaultAdjustments }, zoom: 0.0, zoomX: 0.5, zoomY: 0.5, rotation: 0.0
 };
 
