@@ -261,15 +261,28 @@
                             </div>
                         </div>
                     </div>
+                    <!-- 簡易明るさ調整：二重フチ取りのすぐ下 -->
+                    <div class="space-y-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
+                        <h3 class="text-xs font-bold text-slate-800 border-b border-slate-200 pb-1">明るさ調整</h3>
+                        <div class="space-y-1">
+                            <div class="flex justify-between font-medium text-slate-700 text-xs">
+                                <span>明るさ (Brightness)</span>
+                                <span id="val-brightness">0</span>
+                            </div>
+                            <input type="range" id="adj-brightness" min="-100" max="100" value="0" class="w-full">
+                        </div>
+                    </div>
+
+                    <!-- 詳細な色調補正 -->
                     <div class="space-y-4 bg-slate-50 p-4 rounded-xl border border-slate-200">
-                        <h3 class="text-xs font-bold text-slate-800 border-b border-slate-200 pb-1">色調補正</h3>
+                        <h3 class="text-xs font-bold text-slate-800 border-b border-slate-200 pb-1">詳細な色調補正</h3>
                         <div class="space-y-3 text-xs" id="adjustments-container">
                             <div class="space-y-1"><div class="flex justify-between font-medium text-slate-700"><span>[1] 露出 (Exposure)</span><span id="val-exposure">0</span></div><input type="range" id="adj-exposure" min="-100" max="100" value="0" class="w-full"></div>
                             <div class="space-y-1"><div class="flex justify-between font-medium text-slate-700"><span>[2] ブリリアンス (Brilliance)</span><span id="val-brilliance">0</span></div><input type="range" id="adj-brilliance" min="-100" max="100" value="0" class="w-full"></div>
                             <div class="space-y-1"><div class="flex justify-between font-medium text-slate-700"><span>[3] ハイライト (Highlights)</span><span id="val-highlights">0</span></div><input type="range" id="adj-highlights" min="-100" max="100" value="0" class="w-full"></div>
-                            <div class="space-y-1"><div class="flex justify-between font-medium text-slate-700"><span>[4] シャドウ (Shadows)</span><span id="val-shadows">0</span></div><input type="range" id="adj-shadows" min="-100" max="100" value="0" class="w-full"></div>
-                            <div class="space-y-1"><div class="flex justify-between font-medium text-slate-700"><span>[5] コントラスト (Contrast)</span><span id="val-contrast">0</span></div><input type="range" id="adj-contrast" min="-100" max="100" value="0" class="w-full"></div>
-                            <div class="space-y-1"><div class="flex justify-between font-medium text-slate-700"><span>[6] 明るさ (Brightness)</span><span id="val-brightness">0</span></div><input type="range" id="adj-brightness" min="-100" max="100" value="0" class="w-full"></div>
+                            <div class="space-y-1"><div class="flex justify-between font-medium text-slate-700"><span>[4] ガンマ (Gamma)</span><span id="val-gamma">0</span></div><input type="range" id="adj-gamma" min="-100" max="100" value="0" class="w-full"></div>
+                            <div class="space-y-1"><div class="flex justify-between font-medium text-slate-700"><span>[5] シャドウ (Shadows)</span><span id="val-shadows">0</span></div><input type="range" id="adj-shadows" min="-100" max="100" value="0" class="w-full"></div>
+                            <div class="space-y-1"><div class="flex justify-between font-medium text-slate-700"><span>[6] コントラスト (Contrast)</span><span id="val-contrast">0</span></div><input type="range" id="adj-contrast" min="-100" max="100" value="0" class="w-full"></div>
                             <div class="space-y-1"><div class="flex justify-between font-medium text-slate-700"><span>[7] ブラックポイント (Black Point)</span><span id="val-blackPoint">0</span></div><input type="range" id="adj-blackPoint" min="-100" max="100" value="0" class="w-full"></div>
                             <div class="space-y-1"><div class="flex justify-between font-medium text-slate-700"><span>[8] 彩度 (Saturation)</span><span id="val-saturation">0</span></div><input type="range" id="adj-saturation" min="-100" max="100" value="0" class="w-full"></div>
                             <div class="space-y-1"><div class="flex justify-between font-medium text-slate-700"><span>[9] 自然な彩度 (Vibrance)</span><span id="val-vibrance">0</span></div><input type="range" id="adj-vibrance" min="-100" max="100" value="0" class="w-full"></div>
@@ -342,12 +355,12 @@ const saveModalClose = document.getElementById("save-modal-close");
 const toastContainer = document.getElementById("toast-container");
 
 const adjustmentKeys = [
-  "exposure", "brilliance", "highlights", "shadows", "contrast",
+  "exposure", "brilliance", "highlights", "gamma", "shadows", "contrast",
   "brightness", "blackPoint", "saturation", "vibrance", "warmth", "tint"
 ];
 
 const defaultAdjustments = {
-  exposure: 0, brilliance: 0, highlights: 0, shadows: 0, contrast: 0,
+  exposure: 0, brilliance: 0, highlights: 0, gamma: 0, shadows: 0, contrast: 0,
   brightness: 0, blackPoint: 0, saturation: 0, vibrance: 0, warmth: 0, tint: 0
 };
 
@@ -1227,6 +1240,7 @@ function applyColorAdjustments(ctx, width, height, adj, isFullResolution) {
   const exposure = (adj.exposure || 0) / 100;
   const brilliance = (adj.brilliance || 0) / 100;
   const highlights = (adj.highlights || 0) / 100;
+  const gamma = (adj.gamma || 0) / 100;
   const shadows = (adj.shadows || 0) / 100;
   const contrastVal = (adj.contrast || 0) / 100;
   const contrastScale = contrastVal >= 0 ? 1.0 + contrastVal * 1.5 : 1.0 + contrastVal * 0.7;
@@ -1242,6 +1256,7 @@ function applyColorAdjustments(ctx, width, height, adj, isFullResolution) {
   const brilExp = exposure !== 0 ? Math.pow(2, exposure * 2.0) : 1.0;
   if (brilliance > 0 || shadows > 0) brilLow = buildBrillianceLowFreq(data, width, height);
   if (brilliance > 0) brilLut = buildBrillianceLut(Math.min(1, brilliance));
+  const gammaLut = gamma !== 0 ? buildGammaLut(gamma) : null;
   const shadowLut = shadows !== 0 ? buildShadowLut(shadows) : null;
   const highlightLut = highlights !== 0 ? buildToneLut(highlights > 0 ? HIGHLIGHT_MAX : HIGHLIGHT_MIN, Math.min(1, Math.abs(highlights))) : null;
   const brightLut = brightness !== 0 ? buildBrightnessLut(brightness) : null;
@@ -1296,6 +1311,21 @@ function applyColorAdjustments(ctx, width, height, adj, isFullResolution) {
       r = Math.min(1, Math.max(0, yOut + kc * (rc - yIn)));
       g = Math.min(1, Math.max(0, yOut + kc * (gc - yIn)));
       b = Math.min(1, Math.max(0, yOut + kc * (bc - yIn)));
+    }
+
+    if (gamma !== 0) {
+      const rc = Math.min(1, Math.max(0, r)), gc = Math.min(1, Math.max(0, g)), bc = Math.min(1, Math.max(0, b));
+      const yIn = 0.299 * rc + 0.587 * gc + 0.114 * bc;
+      if (yIn > 1e-6) {
+        const yOut = gammaLut[Math.round(yIn * 1024)];
+        const s = Math.min(yOut / yIn, 1 / Math.max(rc, gc, bc));
+        r = rc * s; g = gc * s; b = bc * s;
+        const yNow = yIn * s;
+        if (yNow < yOut - 1e-6) {
+          const t = (yOut - yNow) / (1 - yNow);
+          r += (1 - r) * t; g += (1 - g) * t; b += (1 - b) * t;
+        }
+      }
     }
 
     if (shadows !== 0) {
@@ -1675,6 +1705,22 @@ function buildBrillianceLut(p) {
     f[i] = L + p * (F - L); k[i] = 1 + p * (K - 1); c[i] = 1 + p * (C - 1);
   }
   return { f, k, c };
+}
+
+// ガンマ: 中間調ゾーン専用（シャドウ=暗部 / ガンマ=中間調 / ハイライト=明部 の3分割の中央）
+// 黒(0)と白(1)は完全に固定し、Y=0.5付近だけを山形に持ち上げ/押し下げる。局所処理なし。
+// 色は各画素のRGBを同率倍して動かすので、色相と彩度を変えない（はみ出す分は白方向へ混ぜる）。
+const GAMMA_PEAK = 0.16;
+const GAMMA_SHARP = 2;
+
+function buildGammaLut(gamma) {
+  const n = 1024;
+  const f = new Float32Array(n + 1);
+  for (let i = 0; i <= n; i++) {
+    const y = i / n;
+    f[i] = y + GAMMA_PEAK * gamma * Math.pow(4 * y * (1 - y), GAMMA_SHARP);
+  }
+  return f;
 }
 
 function buildExposureLut(exposure) {
