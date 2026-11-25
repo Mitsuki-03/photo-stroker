@@ -1143,7 +1143,17 @@
 
       let uploadedFiles = [];
       let selectedImageIds = [];
-      let renderTimer = null;
+      // ==========================================
+      // プレビュー軽量化まわり（保存画像の処理は従来と完全に同一）
+      // ==========================================
+      // true: 確定後プレビューも従来どおり元解像度のまま補正する（保存画像と完全同一だが重い）
+      // false(既定): 出力サイズ相当の解像度で補正する（見た目は同等で大幅に軽い）
+      const PREVIEW_EXACT = false;
+      let liveRafId = 0; // ドラッグ中の高速更新(rAF)
+      let settleTimer = null; // 入力が止まってから確定描画を始めるタイマー
+      let settleGen = 0; // 確定描画の世代（新しい入力が来たら古い処理を打ち切る）
+      let previewWindowCleanups = []; // カードごとに登録したwindowリスナーの解除関数
+      let fastDim = 800; // 高速プレビューの長辺px（実際の表示ピクセル数に合わせて updateFastDim で更新）
 
       // 保存モーダルの状態
       let saveModalTarget = null; // null = 一括, item = 個別
@@ -1356,11 +1366,121 @@
           });
         }
         lastFormConfig = currentConfig;
-        if (immediate) renderAllPreviews();
-        else {
-          clearTimeout(renderTimer);
-          renderTimer = setTimeout(renderAllPreviews, 50);
+        // DOMは作り直さず<img>だけ差し替える（操作中は高速プレビュー、止まったら確定プレビュー）
+        if (immediate) startSettle();
+        else scheduleLivePreview();
+      }
+
+      // 確定プレビューの作業解像度（長辺px）。0なら縮小しない＝従来どおり元解像度
+      // 最終的に描画される画像の長辺（枠線を除いた分）×傾き補正の拡大率に合わせる＝二重に縮小して柔らかくならない
+      function previewWorkMax(item) {
+        if (PREVIEW_EXACT) return 0;
+        const cfg = item.config;
+        const size = cfg.canvasSize || 1200;
+        const border = cfg.borderEnabled
+          ? Math.round((cfg.outerSize || 0) + (cfg.innerSize || 0))
+          : 0;
+        // generateCanvas の描画サイズ計算と同じ（外側に枠線＝その分縮む / 内側＝キャンバス一杯）
+        const drawLong =
+          cfg.borderAlign === "outside"
+            ? Math.max(10, size - border * 2)
+            : size;
+        let k = 1;
+        const deg = Math.abs(cfg.rotation || 0);
+        if (deg !== 0) {
+          const rad = (deg * Math.PI) / 180;
+          const w = item.img.width,
+            h = item.img.height;
+          k = Math.max(
+            1,
+            Math.cos(rad) + (h / w) * Math.sin(rad),
+            Math.cos(rad) + (w / h) * Math.sin(rad),
+          );
         }
+        return Math.ceil(drawLong * k);
+      }
+
+      // 確定プレビュー: 設定が前回と同じなら再描画せず使い回す
+      let pvIdCounter = 0;
+      function getSettledPreview(item) {
+        const sig = JSON.stringify(item.config);
+        if (item._pv && item._pv.sig === sig) return item._pv;
+        const canvas = generateCanvas(item, true, previewWorkMax(item));
+        item._pv = {
+          sig,
+          id: ++pvIdCounter,
+          url: canvas.toDataURL("image/jpeg", 0.88),
+        };
+        return item._pv;
+      }
+
+      // スクロール領域内に見えているカードか（見えていないものは確定描画まで後回し）
+      function isCardVisible(item) {
+        const el = document.getElementById("img_wrap_" + item.id);
+        if (!el) return false;
+        const c = previewContainer.getBoundingClientRect();
+        if (c.height === 0) return true; // レイアウト情報が無い場合は全て対象
+        const r = el.getBoundingClientRect();
+        return r.bottom > c.top && r.top < c.bottom;
+      }
+
+      // 既存カードの<img>だけを差し替える（DOMの再構築なし）
+      function refreshPreviewImage(item, fast) {
+        const imgEl = document.getElementById("img_el_" + item.id);
+        if (!imgEl) return;
+        const sig = JSON.stringify(item.config);
+        const sizeEl = document.getElementById("size_label_" + item.id);
+        if (sizeEl)
+          sizeEl.textContent = `${item.config.canvasSize}×${item.config.canvasSize}px`;
+        const shown = imgEl.dataset.sig;
+        if (fast) {
+          if (shown === sig || shown === sig + "|fast") return; // 既に表示済み
+          imgEl.src = generateCanvas(item, false).toDataURL("image/jpeg", 0.85);
+          imgEl.dataset.sig = sig + "|fast";
+        } else {
+          if (shown === sig) return; // 既に確定表示済み
+          const pv = getSettledPreview(item);
+          imgEl.src = pv.url;
+          imgEl.dataset.sig = pv.sig;
+        }
+      }
+
+      // スライダー操作中: 1フレームに1回だけ、見えているカードの高速プレビューを更新
+      function scheduleLivePreview() {
+        settleGen++; // 実行中の確定描画があれば打ち切る
+        if (!liveRafId)
+          liveRafId = requestAnimationFrame(() => {
+            liveRafId = 0;
+            uploadedFiles.forEach((item) => {
+              if (isCardVisible(item)) refreshPreviewImage(item, true);
+            });
+            // 描画に時間がかかっても、「描画が終わってから」入力が止まって250ms経つまで確定描画に入らない
+            clearTimeout(settleTimer);
+            settleTimer = setTimeout(startSettle, 250);
+          });
+        clearTimeout(settleTimer);
+        settleTimer = setTimeout(startSettle, 250); // 入力が止まったら確定描画
+      }
+
+      // 確定描画: 見えているカード優先で1枚ずつ（間にUIへ制御を返す）。新しい入力で中断
+      function startSettle() {
+        clearTimeout(settleTimer);
+        if (liveRafId) {
+          cancelAnimationFrame(liveRafId);
+          liveRafId = 0;
+        }
+        const gen = ++settleGen;
+        const queue = uploadedFiles
+          .filter(isCardVisible)
+          .concat(uploadedFiles.filter((it) => !isCardVisible(it)));
+        const step = () => {
+          if (gen !== settleGen) return;
+          const item = queue.shift();
+          if (!item) return;
+          refreshPreviewImage(item, false);
+          setTimeout(step, 0);
+        };
+        step();
       }
 
       function syncFormWithConfig(config) {
@@ -1414,7 +1534,19 @@
         }
       }
 
+      // 高速プレビューは「画面に実際に表示されるピクセル数」まででよい（それ以上は見えない）
+      function updateFastDim() {
+        const wrap = document.querySelector('[id^="img_wrap_"]');
+        if (!wrap || !wrap.clientWidth) {
+          fastDim = 800;
+          return;
+        }
+        const dpr = window.devicePixelRatio || 1;
+        fastDim = Math.max(400, Math.min(800, Math.round(wrap.clientWidth * dpr)));
+      }
+
       function fitPreviewHeight() {
+        updateFastDim();
         previewContainer.style.maxHeight = "";
         const first = previewContainer.querySelector(".image-card");
         if (!first) return;
@@ -1432,6 +1564,9 @@
       });
 
       function renderAllPreviews() {
+        // 前回描画時に登録したwindowリスナーを解除（描画のたびに溜まり続けるのを防ぐ）
+        previewWindowCleanups.forEach((fn) => fn());
+        previewWindowCleanups = [];
         previewContainer.innerHTML = "";
         if (uploadedFiles.length === 0) {
           previewContainer.style.maxHeight = "";
@@ -1453,8 +1588,8 @@
           if (item.config.zoomY === undefined) item.config.zoomY = 0.5;
           if (item.config.rotation === undefined) item.config.rotation = 0.0;
 
-          const canvas = generateCanvas(item, true);
-          const dataUrl = canvas.toDataURL("image/jpeg", 0.88);
+          const pv = getSettledPreview(item); // 設定が変わっていない画像は再描画しない
+          const dataUrl = pv.url;
           const isSelected = selectedImageIds.includes(item.id);
           const zoomPercent = Number(item.config.zoom).toFixed(1);
           const rotDeg = Number(item.config.rotation).toFixed(1);
@@ -1499,7 +1634,7 @@
         <img id="${imgElId}" src="${dataUrl}" draggable="false" class="max-w-full max-h-full object-contain pointer-events-none">
         ${isSelected ? '<span class="absolute top-2 left-2 bg-amber-500 text-white text-[11px] font-extrabold px-2.5 py-0.5 rounded-full shadow-lg">選択中</span>' : ""}
         ${isZoomed ? '<span class="absolute top-2 right-2 bg-blue-600/85 text-white text-[10px] font-semibold px-2 py-0.5 rounded-full backdrop-blur-sm">ドラッグ移動可</span>' : ""}
-        <span class="absolute bottom-2 right-2 bg-black/60 text-white text-[10px] px-1.5 py-0.5 rounded backdrop-blur-sm">${sizeText}</span>
+        <span id="size_label_${item.id}" class="absolute bottom-2 right-2 bg-black/60 text-white text-[10px] px-1.5 py-0.5 rounded backdrop-blur-sm">${sizeText}</span>
       </div>
       <div class="bg-white border border-slate-200 rounded-xl p-2.5 space-y-2" onclick="event.stopPropagation()">
         <div class="space-y-1">
@@ -1531,6 +1666,7 @@
           const rotResetEl = document.getElementById(rotResetId);
           const imgWrapperEl = document.getElementById(imgWrapperId);
           const imgEl = document.getElementById(imgElId);
+          if (imgEl) imgEl.dataset.sig = pv.sig;
           const dlBtn = document.getElementById(downloadBtnId);
 
           if (zoomSliderEl) {
@@ -1624,6 +1760,10 @@
             };
             window.addEventListener("mousemove", onMouseMove);
             window.addEventListener("mouseup", onMouseUp);
+            previewWindowCleanups.push(() => {
+              window.removeEventListener("mousemove", onMouseMove);
+              window.removeEventListener("mouseup", onMouseUp);
+            });
           }
 
           if (dlBtn) {
@@ -2045,30 +2185,8 @@
       // Canvas生成（フON/OFF対応）
       // ==========================================
 
-      function generateCanvas(item, isFullResolution = false) {
-        const cfg = item.config;
-        const targetCanvasSize = cfg.canvasSize || 1200;
-        const renderSize = isFullResolution
-          ? targetCanvasSize
-          : Math.min(800, targetCanvasSize);
-
-        const sourceCanvas = document.createElement("canvas");
-        let srcW = item.img.width,
-          srcH = item.img.height;
-        if (!isFullResolution) {
-          const maxDim = Math.max(srcW, srcH);
-          if (maxDim > 800) {
-            const scale = 800 / maxDim;
-            srcW = Math.round(srcW * scale);
-            srcH = Math.round(srcH * scale);
-          }
-        }
-        sourceCanvas.width = srcW;
-        sourceCanvas.height = srcH;
-        const sCtx = sourceCanvas.getContext("2d", {
-          willReadFrequently: true,
-        });
-
+      // 元画像（ズーム指定があれば切り出し）を srcW×srcH に描く。従来のロジックをそのまま関数化
+      function drawSourceCrop(ctx, item, cfg, srcW, srcH) {
         const zoomRate = cfg.zoom || 0;
         if (zoomRate > 0) {
           const scaleFactor = 1 + zoomRate / 100;
@@ -2080,7 +2198,7 @@
           const zy = cfg.zoomY !== undefined ? cfg.zoomY : 0.5;
           const cropX = (origW - cropW) * zx,
             cropY = (origH - cropH) * zy;
-          sCtx.drawImage(
+          ctx.drawImage(
             item.img,
             cropX,
             cropY,
@@ -2091,7 +2209,49 @@
             srcW,
             srcH,
           );
-        } else sCtx.drawImage(item.img, 0, 0, srcW, srcH);
+        } else ctx.drawImage(item.img, 0, 0, srcW, srcH);
+      }
+
+      // workMax: 確定プレビュー用の作業解像度の上限(長辺px)。0なら縮小しない＝保存用の従来動作
+      function generateCanvas(item, isFullResolution = false, workMax = 0) {
+        const cfg = item.config;
+        const targetCanvasSize = cfg.canvasSize || 1200;
+        const renderSize = isFullResolution
+          ? targetCanvasSize
+          : Math.min(fastDim, targetCanvasSize);
+
+        const sourceCanvas = document.createElement("canvas");
+        let srcW = item.img.width,
+          srcH = item.img.height;
+        // 高速プレビュー=長辺fastDim(既定800) / 確定プレビュー=workMax / 保存(workMax=0)=縮小なし
+        const capDim = isFullResolution ? workMax : fastDim;
+        if (capDim) {
+          const maxDim = Math.max(srcW, srcH);
+          if (maxDim > capDim) {
+            const scale = capDim / maxDim;
+            srcW = Math.round(srcW * scale);
+            srcH = Math.round(srcH * scale);
+          }
+        }
+        sourceCanvas.width = srcW;
+        sourceCanvas.height = srcH;
+        const sCtx = sourceCanvas.getContext("2d", {
+          willReadFrequently: true,
+        });
+
+        if (!isFullResolution) {
+          // 高速プレビュー: 「ズーム切り出し＋縮小」済みの絵は色補正スライダー操作中ずっと同じなのでキャッシュ
+          const key = [srcW, srcH, cfg.zoom || 0, cfg.zoomX, cfg.zoomY].join("|");
+          let base = item._fastBase;
+          if (!base || base.key !== key) {
+            const bc = document.createElement("canvas");
+            bc.width = srcW;
+            bc.height = srcH;
+            drawSourceCrop(bc.getContext("2d"), item, cfg, srcW, srcH);
+            base = item._fastBase = { key, canvas: bc };
+          }
+          sCtx.drawImage(base.canvas, 0, 0);
+        } else drawSourceCrop(sCtx, item, cfg, srcW, srcH);
 
         if (hasAnyAdjustment(cfg.adjustments))
           applyColorAdjustments(
