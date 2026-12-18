@@ -1063,7 +1063,49 @@
                 </div>
                 <div class="space-y-1">
                   <div class="flex justify-between font-medium text-slate-700">
-                    <span>[8] 彩度 (Saturation)</span
+                    <span>[8] ホワイトポイント (White Point)</span
+                    ><span id="val-whitePoint">0</span>
+                  </div>
+                  <input
+                    type="range"
+                    id="adj-whitePoint"
+                    min="-100"
+                    max="100"
+                    value="0"
+                    class="w-full"
+                  />
+                </div>
+                <div class="space-y-1">
+                  <div class="flex justify-between font-medium text-slate-700">
+                    <span>[9] ニュートラルブラック (Neutral Black)</span
+                    ><span id="val-neutralBlack">0</span>
+                  </div>
+                  <input
+                    type="range"
+                    id="adj-neutralBlack"
+                    min="-100"
+                    max="100"
+                    value="0"
+                    class="w-full"
+                  />
+                </div>
+                <div class="space-y-1">
+                  <div class="flex justify-between font-medium text-slate-700">
+                    <span>[10] ニュートラルホワイト (Neutral White)</span
+                    ><span id="val-neutralWhite">0</span>
+                  </div>
+                  <input
+                    type="range"
+                    id="adj-neutralWhite"
+                    min="-100"
+                    max="100"
+                    value="0"
+                    class="w-full"
+                  />
+                </div>
+                <div class="space-y-1">
+                  <div class="flex justify-between font-medium text-slate-700">
+                    <span>[11] 彩度 (Saturation)</span
                     ><span id="val-saturation">0</span>
                   </div>
                   <input
@@ -1077,7 +1119,7 @@
                 </div>
                 <div class="space-y-1">
                   <div class="flex justify-between font-medium text-slate-700">
-                    <span>[9] 自然な彩度 (Vibrance)</span
+                    <span>[12] 自然な彩度 (Vibrance)</span
                     ><span id="val-vibrance">0</span>
                   </div>
                   <input
@@ -1091,7 +1133,7 @@
                 </div>
                 <div class="space-y-1">
                   <div class="flex justify-between font-medium text-slate-700">
-                    <span>[10] 暖かみ (Warmth)</span
+                    <span>[13] 暖かみ (Warmth)</span
                     ><span id="val-warmth">0</span>
                   </div>
                   <input
@@ -1105,7 +1147,7 @@
                 </div>
                 <div class="space-y-1">
                   <div class="flex justify-between font-medium text-slate-700">
-                    <span>[11] 色合い (Tint)</span><span id="val-tint">0</span>
+                    <span>[14] 色合い (Tint)</span><span id="val-tint">0</span>
                   </div>
                   <input
                     type="range"
@@ -1222,6 +1264,9 @@
         "contrast",
         "brightness",
         "blackPoint",
+        "whitePoint",
+        "neutralBlack",
+        "neutralWhite",
         "saturation",
         "vibrance",
         "warmth",
@@ -1237,6 +1282,9 @@
         contrast: 0,
         brightness: 0,
         blackPoint: 0,
+        whitePoint: 0,
+        neutralBlack: 0,
+        neutralWhite: 0,
         saturation: 0,
         vibrance: 0,
         warmth: 0,
@@ -2562,6 +2610,9 @@
           contrastVal >= 0 ? 1.0 + contrastVal * 1.5 : 1.0 + contrastVal * 0.7;
         const brightness = (adj.brightness || 0) / 100;
         const blackPoint = (adj.blackPoint || 0) / 100;
+        const whitePoint = (adj.whitePoint || 0) / 100;
+        const neutralBlack = (adj.neutralBlack || 0) / 100;
+        const neutralWhite = (adj.neutralWhite || 0) / 100;
         const saturation = (adj.saturation || 0) / 100;
         const vibrance = (adj.vibrance || 0) / 100;
         const warmth = (adj.warmth || 0) / 100;
@@ -2588,6 +2639,12 @@
           brightness !== 0 ? buildBrightnessLut(brightness) : null;
         const blackPointLut =
           blackPoint !== 0 ? buildBlackPointLut(blackPoint) : null;
+        const whitePointLut =
+          whitePoint !== 0 ? buildWhitePointLut(whitePoint) : null;
+        const neutralBlackLut =
+          neutralBlack !== 0 ? buildBlackPointLut(neutralBlack) : null;
+        const neutralWhiteLut =
+          neutralWhite !== 0 ? buildWhitePointLut(neutralWhite) : null;
         const saturationLut =
           saturation > 0 ? buildSaturationLut(saturation) : null;
         const warmthLut = warmth !== 0 ? buildWarmthLut(warmth) : null;
@@ -2726,6 +2783,39 @@
             r = blackPointLut[Math.round(Math.min(1, Math.max(0, r)) * 1024)];
             g = blackPointLut[Math.round(Math.min(1, Math.max(0, g)) * 1024)];
             b = blackPointLut[Math.round(Math.min(1, Math.max(0, b)) * 1024)];
+          }
+
+          if (whitePoint !== 0) {
+            r = whitePointLut[Math.round(Math.min(1, Math.max(0, r)) * 1024)];
+            g = whitePointLut[Math.round(Math.min(1, Math.max(0, g)) * 1024)];
+            b = whitePointLut[Math.round(Math.min(1, Math.max(0, b)) * 1024)];
+          }
+
+          // ニュートラルブラック／ホワイト:
+          // ブラックポイント／ホワイトポイントと同じカーブを、低彩度（無彩色に近い）
+          // 画素にだけ重み付きで適用する。彩度が高いほど効果が弱まり、高彩度域では無効。
+          if (neutralBlack !== 0 || neutralWhite !== 0) {
+            const rc = Math.min(1, Math.max(0, r)),
+              gc = Math.min(1, Math.max(0, g)),
+              bc = Math.min(1, Math.max(0, b));
+            const w = neutralWeight(
+              Math.max(rc, gc, bc) - Math.min(rc, gc, bc),
+            );
+            if (w > 0) {
+              if (neutralBlack !== 0) {
+                r = rc + w * (neutralBlackLut[Math.round(rc * 1024)] - rc);
+                g = gc + w * (neutralBlackLut[Math.round(gc * 1024)] - gc);
+                b = bc + w * (neutralBlackLut[Math.round(bc * 1024)] - bc);
+              }
+              if (neutralWhite !== 0) {
+                const r2 = Math.min(1, Math.max(0, r)),
+                  g2 = Math.min(1, Math.max(0, g)),
+                  b2 = Math.min(1, Math.max(0, b));
+                r = r2 + w * (neutralWhiteLut[Math.round(r2 * 1024)] - r2);
+                g = g2 + w * (neutralWhiteLut[Math.round(g2 * 1024)] - g2);
+                b = b2 + w * (neutralWhiteLut[Math.round(b2 * 1024)] - b2);
+              }
+            }
           }
 
           if (saturation !== 0) {
@@ -3100,6 +3190,31 @@
         const lut = new Float32Array(n + 1);
         for (let i = 0; i <= n; i++) lut[i] = lerpUniform(F, i / n);
         return lut;
+      }
+
+      // ホワイトポイント: ブラックポイントの上下反転版。
+      // 明るい部分ほど強く効き、暗い部分ほど影響を受けにくい。
+      //   プラス → 明るい部分をさらに明るく（白へ押し上げる）
+      //   マイナス → 明るい部分を少し暗く（白を沈める）
+      function buildWhitePointLut(whitePoint) {
+        const black = buildBlackPointLut(whitePoint);
+        const n = 1024;
+        const lut = new Float32Array(n + 1);
+        for (let i = 0; i <= n; i++) lut[i] = 1 - black[n - i];
+        return lut;
+      }
+
+      // 低彩度の重み: クロマ(max-min)が小さいほど1、大きいほど0（滑らかに減衰）
+      //   クロマ <= LO で完全に有効 / クロマ >= HI で無効
+      const NEUTRAL_CHROMA_LO = 0.03;
+      const NEUTRAL_CHROMA_HI = 0.18;
+      function neutralWeight(chroma) {
+        if (chroma <= NEUTRAL_CHROMA_LO) return 1;
+        if (chroma >= NEUTRAL_CHROMA_HI) return 0;
+        const t =
+          (chroma - NEUTRAL_CHROMA_LO) /
+          (NEUTRAL_CHROMA_HI - NEUTRAL_CHROMA_LO);
+        return 1 - t * t * (3 - 2 * t);
       }
 
       const BRIGHT_MAX = {
